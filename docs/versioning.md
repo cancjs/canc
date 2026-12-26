@@ -83,3 +83,21 @@ each pull request. Every breaking change starts with `**Breaking:**` and a migra
 minor that carries one also opens its changelog entry with a `**Breaking:**` headline note, so
 scanning the file top to bottom tells you which minors are safe to take without reading further
 and which ones are worth a closer look.
+
+## Release-tooling prerequisite
+
+The release-version and installed-consumer gates use npm 11.21.0, matching the release CI
+toolchain. Run them on a Node.js version supported by that npm release (Node 22.9 or later
+on the 22.x line, for example). This is a release-tooling prerequisite, not a higher
+published package compatibility floor.
+
+Before running the gates locally, select npm 11.21.0 and check that both `npm --version`
+and `npx --version` report 11.21.0 in the same shell. Use the literal npm scripts:
+
+- `npm run check:beta-install` (or `npm run check:beta-install -- --no-build` after a fresh build)
+- `npm run release:version` (only in an owned release rehearsal or authorized release workflow)
+
+The temporary installed-consumer project follows its own native npm script-authorization
+policy. The release-version lock refresh follows the root project's native policy. Neither
+script copies the root manifest policy to another project or strips explicit npm
+authorization settings. Do not substitute direct Node invocations for the literal gates.

@@ -214,10 +214,15 @@ jobs:
         with:
           node-version: '22.x'
           cache: 'npm'
+      - name: Select release-gate npm
+        run: |
+          npm install -g npm@11.21.0
+          test "$(npm --version)" = 11.21.0
+          test "$(npx --version)" = 11.21.0
       - run: npm ci
       - run: npm run build
       - run: node scripts/check-package-validation.js
-      - run: node scripts/check-beta-install.js --no-build
+      - run: npm run check:beta-install -- --no-build
       - run: npm run surface:check
 
 
