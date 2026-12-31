@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { candidateIdentity, candidatePack, verifyCandidateInstall } from './candidate-pack-identity.mjs';
+
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const owned = path.join(os.tmpdir(), 'canc', 'p104d-legacy-copy');
 const cwdPackage = path.join(repo, 'packages/canc-promise');
@@ -150,17 +152,19 @@ async function main() {
   fs.writeFileSync(path.join(owned, 'empty-npmrc'), '');
   const tar = path.join(owned, 'tar');
   fs.mkdirSync(tar, { recursive: true });
-  const tarballName = command(['pack', '--pack-destination', tar, '--ignore-scripts'], cwdPackage)
-    .trim()
-    .split(/\r?\n/)
-    .pop();
-  const tarball = path.join(tar, tarballName);
-  assert.ok(fs.existsSync(tarball), 'tarball was not produced');
+  const source = candidateIdentity(cwdPackage, '@cancjs/promise');
+  const candidate = candidatePack(
+    command(['pack', '--json', '--pack-destination', tar, '--ignore-scripts'], cwdPackage),
+    source,
+    tar,
+  );
+  const tarball = candidate.filename;
+  console.log('packed ' + candidate.name + ' ' + candidate.version + ' sha256=' + candidate.sha256);
   const currentA = await imports(install(path.join(owned, 'currentA'), tarball), 'currentA');
   const currentB = await imports(install(path.join(owned, 'currentB'), tarball), 'currentB');
   const old = await imports(install(path.join(owned, 'old'), '@cancjs/promise@1.0.0'), 'old');
-  assert.equal(currentA.version, '1.1.0-beta.2');
-  assert.equal(currentB.version, currentA.version);
+  verifyCandidateInstall(currentA.dir, candidate, ['dist/index.cjs', 'dist/index.mjs']);
+  verifyCandidateInstall(currentB.dir, candidate, ['dist/index.cjs', 'dist/index.mjs']);
   assert.equal(old.version, '1.0.0');
   assert.notEqual(currentA.dir, currentB.dir);
   assert.notEqual(currentA.dir, old.dir);
