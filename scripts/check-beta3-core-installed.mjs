@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { candidateIdentity, candidatePack, verifyCandidateInstall } from './candidate-pack-identity.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const owned = path.join(os.tmpdir(), 'canc', 'p104d-integrated');
@@ -41,25 +42,23 @@ function npmRun(args, cwd, purpose) {
 
 function pack(name) {
   const cwd = path.join(root, 'packages', name);
-  const file = npmRun(['pack', '--ignore-scripts', '--pack-destination', tar], cwd, 'pack ' + name)
-    .trim()
-    .split(/\r?\n/)
-    .pop();
-  const filename = path.join(tar, file);
-  assert.ok(fs.existsSync(filename), 'missing candidate tarball ' + filename);
-  const hash = createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
-  console.log('packed ' + name + ': ' + filename + ' sha256=' + hash);
-  return filename;
+  const source = candidateIdentity(cwd, '@cancjs/' + name.slice(5));
+  const candidate = candidatePack(
+    npmRun(['pack', '--json', '--ignore-scripts', '--pack-destination', tar], cwd, 'pack ' + name),
+    source,
+    tar,
+  );
+  console.log('packed ' + name + ': ' + candidate.filename + ' sha256=' + candidate.sha256);
+  return candidate;
 }
 
-function physical(copy, pkg, subpath) {
+function physical(copy, pkg, subpath, candidate) {
   const dir = path.join(owned, copy, 'node_modules', '@cancjs', pkg);
   const filename = path.join(dir, 'dist', subpath);
   assert.equal(fs.existsSync(filename), true, 'missing actual installed entry ' + filename);
   assert.equal(fs.lstatSync(dir).isSymbolicLink(), false, 'workspace symlink ' + dir);
   assert.ok(fs.realpathSync.native(dir).toLowerCase().includes('p104d-integrated'));
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  assert.equal(manifest.version, '1.1.0-beta.2', 'expected candidate package version');
+  verifyCandidateInstall(dir, candidate, ['dist/' + subpath]);
   console.log('resolved ' + copy + ' ' + pkg + ' ' + subpath + ': ' + filename);
 }
 
@@ -85,7 +84,15 @@ function main() {
     const cwd = path.join(owned, copy);
     fs.mkdirSync(cwd, { recursive: true });
     npmRun(
-      ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-save', ...packs],
+      [
+        'install',
+        '--ignore-scripts',
+        '--no-audit',
+        '--no-fund',
+        '--no-package-lock',
+        '--no-save',
+        ...packs.map((candidate) => candidate.filename),
+      ],
       cwd,
       'install ' + copy,
     );
@@ -94,7 +101,9 @@ function main() {
         pkg === 'promise' ? ['index.cjs', 'index.mjs']
         : pkg === 'coroutine' ? ['gen.cjs', 'gen.mjs']
         : ['async-iter.cjs', 'async-iter.mjs'];
-      for (const filename of files) physical(copy, pkg, filename);
+      const candidate = packs.find((value) => value.name === '@cancjs/' + pkg);
+      assert.ok(candidate, 'missing candidate pack ' + pkg);
+      for (const filename of files) physical(copy, pkg, filename, candidate);
     }
   }
   if (process.argv.includes('--mutant-unwind')) {
